@@ -35,6 +35,7 @@ export function defaultSettings(): Settings {
     eraser: { mode: 'precision', sizes: [5, 10, 20], si: 1, auto: false, filter: { pen: true, highlighter: true, tape: true } },
     text: { size: 14, color: '#1b1b1f' },
     fingerDraw: false,
+    fingerTaps: true,
     redSheet: false,
   }
 }

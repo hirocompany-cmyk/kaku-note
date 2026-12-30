@@ -298,6 +298,7 @@ function Bars({ ed, onBack, sidebar, setSidebar }: { ed: Editor; onBack: () => v
           }} />
           <div className="menu-sep" />
           <MenuItem label="指でも描く" checked={s.fingerDraw} onClick={() => set((st) => void (st.fingerDraw = !st.fingerDraw))} />
+          <MenuItem label="指タップ操作(2本=取り消し ほか)" checked={s.fingerTaps} onClick={() => set((st) => void (st.fingerTaps = !st.fingerTaps))} />
           <MenuItem label="赤シートをかぶせる" checked={s.redSheet} onClick={() => set((st) => void (st.redSheet = !st.redSheet))} />
           <MenuItem label="テープをすべて開く" onClick={() => (close(), ed.setAllTape(true))} />
           <MenuItem label="テープをすべて隠す" onClick={() => (close(), ed.setAllTape(false))} />

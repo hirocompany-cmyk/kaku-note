@@ -67,6 +67,8 @@ export interface Snap {
 
 let clipboard: { strokes: Stroke[]; objs: Obj[] } | null = null
 
+import { tiltOf } from './geometry'
+
 const stylusTouch = typeof Touch !== 'undefined' && 'touchType' in Touch.prototype
 
 export class Editor {
@@ -106,6 +108,12 @@ export class Editor {
   private pinch: { d: number; z: number; x: number; y: number } | null = null
   private pan: { x: number; y: number } | null = null
   private atFit = true
+  /** 浮かせたペン(またはマウス)の位置。ペン先のプレビューに使う */
+  private hover: { cx: number; cy: number } | null = null
+  /** 指タップの判定用 */
+  private tap: { t: number; n: number; x: number; y: number; moved: boolean } | null = null
+  private lastTap = { t: 0, x: 0, y: 0 }
+  private penAt = 0
   private disposed = false
 
   constructor(wrap: HTMLElement, item: Item, pages: Page[], settings: Settings) {
@@ -140,6 +148,7 @@ export class Editor {
     s.addEventListener('pointermove', this.move)
     s.addEventListener('pointerup', this.up)
     s.addEventListener('pointercancel', this.cancel)
+    s.addEventListener('pointerleave', this.leave)
     s.addEventListener('click', this.click)
     s.addEventListener('contextmenu', (e) => e.preventDefault())
     window.addEventListener('pointerdown', this.noteType, true)
@@ -448,8 +457,13 @@ export class Editor {
     const ts = Array.from(e.touches)
     if (stylusTouch && ts.some((t) => (t as unknown as { touchType: string }).touchType === 'stylus')) {
       if (!this.readOnly && e.cancelable) e.preventDefault()
+      this.tap = null
+      this.penAt = performance.now()
       return
     }
+    if (this.hover) this.leave()
+    if (!this.tap || e.touches.length === e.changedTouches.length) this.tap = { t: performance.now(), n: ts.length, x: ts[0].clientX, y: ts[0].clientY, moved: false }
+    else this.tap.n = Math.max(this.tap.n, ts.length)
     if (ts.length === 2) {
       if (e.cancelable) e.preventDefault()
       this.abortAct()
@@ -468,8 +482,11 @@ export class Editor {
     const ts = Array.from(e.touches)
     if (stylusTouch && ts.some((t) => (t as unknown as { touchType: string }).touchType === 'stylus')) {
       if (!this.readOnly && e.cancelable) e.preventDefault()
+      this.tap = null
+      this.penAt = performance.now()
       return
     }
+    if (this.tap && ts[0] && Math.hypot(ts[0].clientX - this.tap.x, ts[0].clientY - this.tap.y) > 12) this.tap.moved = true
     if (this.pinch && ts.length === 2) {
       if (e.cancelable) e.preventDefault()
       const d = Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY) || 1
@@ -489,6 +506,27 @@ export class Editor {
   private tend = (e: TouchEvent) => {
     if (e.touches.length < 2) this.pinch = null
     if (e.touches.length === 0) this.pan = null
+    if (e.touches.length === 0 && this.tap) {
+      const tp = this.tap
+      this.tap = null
+      if (e.type !== 'touchend' || tp.moved || performance.now() - tp.t > 320 || performance.now() - this.penAt < 500) return
+      if (this.readOnly || this.editing || this.settings.fingerTaps === false) return
+      if (tp.n === 2) this.doUndo()
+      else if (tp.n === 3) this.doRedo()
+      else if (tp.n === 1 && !this.settings.fingerDraw) {
+        // 指のダブルタップ = Apple Pencil のダブルタップの代わり(ペン⇔消しゴム)
+        const now = performance.now()
+        const tool = this.settings.tool
+        const dbl = now - this.lastTap.t < 340 && Math.hypot(tp.x - this.lastTap.x, tp.y - this.lastTap.y) < 40
+        this.lastTap = dbl ? { t: 0, x: 0, y: 0 } : { t: now, x: tp.x, y: tp.y }
+        if (dbl && tool !== 'text' && tool !== 'lasso') this.setTool(tool === 'eraser' ? this.settings.lastWrite : 'eraser')
+      }
+    }
+  }
+  private leave = () => {
+    if (!this.hover) return
+    this.hover = null
+    this.need()
   }
 
   // ---------- 座標 ----------
@@ -568,7 +606,11 @@ export class Editor {
   }
 
   private pressure(e: PointerEvent) {
-    return e.pointerType === 'pen' && e.pressure > 0 ? Math.round(e.pressure * 1000) / 1000 : 0.5
+    if (e.pointerType !== 'pen' || e.pressure <= 0) return 0.5
+    let p = e.pressure
+    // 筆ペンは、ペンを寝かせるほど太くなる(Apple Pencil の傾き)
+    if (this.settings.tool === 'pen' && this.settings.pen.type === 'brush') p = Math.min(1, p * (1 + 0.8 * tiltOf(e)))
+    return Math.round(p * 1000) / 1000
   }
 
   private armHold() {
@@ -591,7 +633,16 @@ export class Editor {
 
   private move = (e: PointerEvent) => {
     const a = this.act
-    if (!a || e.pointerId !== this.pid) return
+    if (!a) {
+      // 触れていないペン(浮かせた状態)やマウスの位置を覚えて、ペン先を先に見せる
+      if (e.pointerType !== 'touch' && !this.readOnly && !this.pinch) {
+        this.hover = { cx: e.clientX, cy: e.clientY }
+        this.need()
+      }
+      return
+    }
+    if (e.pointerId !== this.pid) return
+    this.hover = { cx: e.clientX, cy: e.clientY }
     e.preventDefault()
     const evs = e.getCoalescedEvents?.() ?? []
     const list = evs.length ? evs : [e]
@@ -663,6 +714,10 @@ export class Editor {
     if (!a || e.pointerId !== this.pid) return
     this.act = null
     this.pid = -1
+    if (e.pointerType === 'pen') {
+      this.penAt = performance.now()
+      this.hover = null // 浮かせた位置が分からない機種で、点が残らないようにする
+    }
     if (a.kind === 'draw') {
       clearTimeout(a.timer)
       this.finishStroke(a)
@@ -1275,6 +1330,27 @@ export class Editor {
       ctx.strokeStyle = '#2f6fed'
       ctx.stroke()
       ctx.setLineDash([])
+    }
+    const hv = this.hover
+    const tool = this.settings.tool
+    if (hv && !a && !this.readOnly && !this.editing && (tool === 'pen' || tool === 'highlighter' || tool === 'tape' || tool === 'eraser')) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      const x = hv.cx - wr.left, y = hv.cy - wr.top
+      ctx.beginPath()
+      if (tool === 'eraser') {
+        const es = this.settings.eraser
+        ctx.arc(x, y, es.sizes[es.si], 0, Math.PI * 2)
+        ctx.strokeStyle = 'rgba(90,100,120,.55)'
+        ctx.lineWidth = 1
+        ctx.stroke()
+      } else if (this.hit(hv.cx, hv.cy)) {
+        const set = this.settings[tool]
+        ctx.arc(x, y, Math.max(1.2, (set.widths[set.wi] * this.zoom) / 2), 0, Math.PI * 2)
+        ctx.globalAlpha = tool === 'highlighter' ? 0.35 : 0.55
+        ctx.fillStyle = set.colors[set.ci]
+        ctx.fill()
+        ctx.globalAlpha = 1
+      }
     }
     const sel = this.sel
     if (sel?.pv.mounted) {

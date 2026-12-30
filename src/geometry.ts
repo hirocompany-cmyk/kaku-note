@@ -255,3 +255,16 @@ export function mapPts(pts: number[], fn: (x: number, y: number) => [number, num
   }
   return out
 }
+
+/** ペンの寝かせ具合。立てている=0、大きく寝かせている=1 */
+export function tiltOf(e: { altitudeAngle?: number; tiltX?: number; tiltY?: number }): number {
+  let alt = e.altitudeAngle
+  if (typeof alt !== 'number') {
+    const tx = ((e.tiltX ?? 0) * Math.PI) / 180, ty = ((e.tiltY ?? 0) * Math.PI) / 180
+    if (!tx && !ty) return 0
+    alt = Math.atan(1 / Math.hypot(Math.tan(tx), Math.tan(ty)))
+  }
+  const deg = (alt * 180) / Math.PI
+  return Math.max(0, Math.min(1, (60 - deg) / 35))
+}
+

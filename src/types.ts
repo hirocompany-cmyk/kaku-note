@@ -102,6 +102,8 @@ export interface Settings {
   eraser: { mode: EraserMode; sizes: number[]; si: number; auto: boolean; filter: Record<StrokeTool, boolean> }
   text: { size: number; color: string }
   fingerDraw: boolean
+  /** 指のタップ操作(2本指=取り消し、3本指=やり直し、ダブルタップ=ペン⇔消しゴム) */
+  fingerTaps: boolean
   redSheet: boolean
 }
 

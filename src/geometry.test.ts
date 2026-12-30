@@ -116,3 +116,19 @@ describe('isScribble', () => {
     expect(isScribble(line())).toBe(false)
   })
 })
+
+import { tiltOf } from './geometry'
+describe('tiltOf', () => {
+  it('立てたペンは0、寝かせたペンは1', () => {
+    expect(tiltOf({ altitudeAngle: Math.PI / 2 })).toBe(0)
+    expect(tiltOf({ altitudeAngle: (20 * Math.PI) / 180 })).toBe(1)
+    expect(tiltOf({})).toBe(0)
+  })
+  it('tiltX/tiltY からも求められる', () => {
+    expect(tiltOf({ tiltX: 0, tiltY: 0 })).toBe(0)
+    expect(tiltOf({ tiltX: 65, tiltY: 0 })).toBe(1)
+    const mid = tiltOf({ tiltX: 45, tiltY: 0 })
+    expect(mid).toBeGreaterThan(0.3)
+    expect(mid).toBeLessThan(0.6)
+  })
+})
